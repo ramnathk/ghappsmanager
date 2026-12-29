@@ -163,6 +163,13 @@ class Tests(unittest.TestCase):
             for text in ("2 copies of B", ".C.app.old", "also under Archived", "not on disk", "z/gone"):
                 self.assertIn(text, out)
 
+    def test_default_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            here = Path(tmp)
+            self.assertEqual(ghappsmanager.default_dir(here), Path.home() / ".config" / "ghappsmanager")
+            (here / "github-apps-manifest.md").write_text("")
+            self.assertEqual(ghappsmanager.default_dir(here), here)
+
 
 if __name__ == "__main__":
     unittest.main()

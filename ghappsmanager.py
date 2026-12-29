@@ -790,9 +790,14 @@ def setup_logging(folder):
     log.setLevel(logging.DEBUG)
 
 
+def default_dir(here=Path(__file__).resolve().parent):
+    """The script's folder if it holds a manifest (a checkout), else ~/.config/ghappsmanager (installed)."""
+    return here if (here / "github-apps-manifest.md").exists() else Path.home() / ".config" / "ghappsmanager"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--dir", type=Path, default=Path(__file__).resolve().parent, help="folder with github-apps-manifest.md")
+    ap.add_argument("--dir", type=Path, default=default_dir(), help="folder with github-apps-manifest.md")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("status", help="show what would change (default)")
     sub.add_parser("sync", help="install and update, asking first").add_argument("name", nargs="?")

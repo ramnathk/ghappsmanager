@@ -31,6 +31,18 @@ Edit `github-apps-manifest.md` to list your own apps under `## Installed` (it sh
 ./ghappsmanager.py sync     # install and update, asking first
 ```
 
+## Install
+
+```sh
+./build.sh
+```
+
+This runs the tests, then copies the script to `~/Applications/ghappsmanager.py`. Your manifest goes to `~/.config/ghappsmanager/`, where `state.json` and `logs/` also live. Finder hides that folder; open it with `open ~/.config/ghappsmanager`. From then on, edit the manifest there: running `build.sh` again updates the script and leaves your list alone.
+
+```sh
+~/Applications/ghappsmanager.py
+```
+
 ## Commands
 
 | Command | What it does |

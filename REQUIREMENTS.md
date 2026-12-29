@@ -71,6 +71,13 @@ First target: Intel x86_64, macOS 15.
 - `ghappsmanager add <url>`: optional
 - `ghappsmanager doctor`: list problems and change nothing: `gh` missing or logged out, bad manifest or state file, apps with two copies, leftover update backups, tracked apps missing from disk, App Store copies, a repo in two sections, state without a manifest line
 
+## Install (`build.sh`)
+
+- Runs the tests, and installs nothing if they fail.
+- Copies `ghappsmanager.py` to `~/Applications`, replacing the previous copy.
+- Copies the manifest and `state.json` to `~/.config/ghappsmanager` only if they are not there yet. It never overwrites them.
+- The script uses the manifest next to it if there is one (a repo checkout), else `~/.config/ghappsmanager`. `--dir` overrides both.
+
 ## Scan (not implemented yet)
 
 `ghappsmanager scan [dir]` finds installed apps that come from GitHub and adds them to `Installed`.
