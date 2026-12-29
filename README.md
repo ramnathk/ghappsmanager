@@ -1,0 +1,83 @@
+# ghappsmanager
+
+Install and update macOS apps from GitHub releases. You list the apps in a Markdown file, and the tool tells you what is out of date and installs it after you confirm.
+
+It is one Python script with no third-party packages. It was written for an Intel Mac on macOS 15.
+
+## Requirements
+
+- macOS, with `/usr/bin/python3` (comes with the Command Line Tools: `xcode-select --install`)
+- [GitHub CLI](https://cli.github.com), logged in (`gh auth login`)
+
+## Quick start
+
+```sh
+git clone https://github.com/ramnathk/ghappsmanager.git
+cd ghappsmanager
+```
+
+Edit `github-apps-manifest.md` to list your own apps under `## Installed` (it ships with the author's list), then:
+
+```sh
+./ghappsmanager.py          # show what would change
+./ghappsmanager.py sync     # install and update, asking first
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `status` (default) | Shows each app's state. Installs nothing, but records apps that updated themselves. |
+| `sync [name]` | Shows the plan, asks, then applies it. |
+| `add <owner/repo or URL> [version]` | Adds a line to the manifest. |
+| `doctor` | Lists problems and changes nothing. |
+
+`--dir <folder>` (before the command) uses a manifest kept in another folder.
+
+## Manifest
+
+```markdown
+## Installed
+- rxhanson/Rectangle @ latest
+- thaw-app/Thaw @ 2.x | pre | app=Thaw.app
+
+## Archived
+- owner/repo @ 1.4 — why it was dropped
+
+## Considering
+- owner/repo — why it looks interesting
+```
+
+Only `Installed` is acted on. The version is `latest`, `2.x`, `2.1.x` or an exact tag.
+
+| Option | Meaning |
+|---|---|
+| `pre` | Allow prereleases. |
+| `app=Name.app` | Which app, when a repo releases several. Required for `.pkg` downloads. |
+| `asset=*.dmg` | Which download to use. |
+| `tag=desktop-v*` | Which tags belong to this app. |
+| `dir=~/Applications` | Where to install. Default: `/Applications`. |
+
+## Safety
+
+- Asks before installing or updating. The old app goes to the Trash, and is restored if the update fails.
+- Checks GitHub's checksum (when published), the code signature, and that the signer and bundle ID have not changed.
+- Checks the macOS version and CPU architecture before replacing an app.
+- Asks before installing unsigned or ad-hoc signed apps.
+- Leaves App Store copies alone.
+
+These checks do not prove an app is trustworthy. Only list repos you trust.
+
+## Files
+
+`state.json` (what is installed) and `logs/apps.log` are created next to the manifest and are not committed.
+
+## Not included
+
+Scanning for already installed apps, uninstalling, scheduling, private repos and building from source. See [REQUIREMENTS.md](REQUIREMENTS.md).
+
+## Tests
+
+```sh
+python3 test_ghappsmanager.py
+```
