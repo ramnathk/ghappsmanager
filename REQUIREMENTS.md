@@ -21,7 +21,13 @@ First target: Intel x86_64, macOS 15.
 - `Archived` and `Considering` are ignored by the tool; each bullet can carry a free-form note, continued on indented lines.
 - Lines inside `<!-- -->` blocks are ignored.
 - One bullet per app. Full GitHub URLs are accepted.
-- `app=` is needed only when a repo is ambiguous (Thaw's repo also releases Punkto).
+- Options, separated by `|`:
+  - `pre`: allow prereleases.
+  - `app=Name.app`: only when a repo is ambiguous (Thaw's repo also releases Punkto).
+  - `asset=<pattern>`: which download to use, e.g. `asset=*.dmg`.
+  - `tag=<pattern>`: which tags belong to this app, e.g. `tag=desktop-v*`.
+  - `dir=<folder>`: where to install, and which copy to manage. Default for new apps is `/Applications`.
+- Indented lines belong to the bullet above, and are archived or deleted with it.
 - Rewrites change only the affected line, keep a `.bak`, are atomic, and stop if the file changed during the run.
 - Malformed or duplicate lines: report the line number, change nothing.
 
@@ -41,11 +47,29 @@ First target: Intel x86_64, macOS 15.
 - **Install:** DMG and zip automatically; PKG opens Apple's Installer. Old app goes to Trash; restore it on failure.
 - **Security:** verify GitHub's digest and the code signature, stop if the Team ID or bundle ID changes, confirm unsigned apps.
 
+## Releases and downloads
+
+- Tags may start with `v` or `V`. A `tag=` pattern's literal start is ignored when comparing versions.
+- Within one version: stable, then rc, beta, alpha, then by number.
+- A tag that is not a version (`nightly`) is updated when its file digest changes.
+- If a download holds no app, try the next one.
+- Never reinstall the installed version because a newer release is incompatible.
+
+## Safety
+
+- Two copies of an app: report both and change neither, until one is deleted or `dir=` picks one.
+- Ad-hoc signed apps are confirmed like unsigned ones.
+- PKG payloads get the compatibility and signer checks before Apple's Installer opens.
+- A running app that the tool quits is reopened after success or rollback.
+- Failing to remove the old copy does not fail a completed install.
+- One broken app, plist or repo does not stop the rest.
+
 ## Commands
 
 - `ghappsmanager`: status (new, current, update, drift, removed, incompatible)
 - `ghappsmanager sync [name]`: show plan, confirm, apply; one failure does not stop the rest
 - `ghappsmanager add <url>`: optional
+- `ghappsmanager doctor`: list problems and change nothing: `gh` missing or logged out, bad manifest or state file, apps with two copies, leftover update backups, tracked apps missing from disk, App Store copies, a repo in two sections, state without a manifest line
 
 ## Scan (not implemented yet)
 
@@ -56,6 +80,7 @@ First target: Intel x86_64, macOS 15.
 - A candidate must have GitHub releases with an installable asset. `github.io` addresses need extra care: the path is not always the app's repo.
 - No guessing by name. Apps with no identified repo are listed in the output, and not written.
 - Skips App Store copies and repos already anywhere in the manifest.
+- For an unidentified app the user may type `owner/repo`; accept it only if the bundle ID matches.
 - Shows the proposed lines and asks before writing `owner/repo @ latest | app=Name.app`.
 
 ## Out of scope

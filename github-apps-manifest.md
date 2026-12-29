@@ -4,7 +4,7 @@
 
 <!--
 Apps this tool installs and updates. One line each:
-- owner/repo @ latest | 2.x | exact tag     options: | pre  | app=Name.app
+- owner/repo @ latest | 2.x | exact tag     options: | pre | app=Name.app | asset=*.dmg | tag=name-v* | dir=~/Applications
 
 - rxhanson/Rectangle @ latest
 - owner/repo @ 2.x | pre | app=Name.app
