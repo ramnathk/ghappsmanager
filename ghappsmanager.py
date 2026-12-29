@@ -664,7 +664,7 @@ def process(folder, sync, only):
 
     if not sync:
         if plan:
-            say("run 'ghappsmanager.py sync' to apply (compatibility is checked after download)")
+            say("run 'ghappsmanager sync' to apply (compatibility is checked after download)")
         return failed
 
     for e, action, usable, info, known in plan:

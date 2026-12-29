@@ -74,7 +74,7 @@ First target: Intel x86_64, macOS 15.
 ## Install (`build.sh`)
 
 - Runs the tests, and installs nothing if they fail.
-- Copies `ghappsmanager.py` to `~/Applications`, replacing the previous copy.
+- Copies `ghappsmanager.py` to `~/.local/bin/ghappsmanager`, replacing the previous copy.
 - Copies the manifest and `state.json` to `~/.config/ghappsmanager` only if they are not there yet. It never overwrites them.
 - The script uses the manifest next to it if there is one (a repo checkout), else `~/.config/ghappsmanager`. `--dir` overrides both.
 
