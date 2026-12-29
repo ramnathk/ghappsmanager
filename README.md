@@ -1,4 +1,4 @@
-# ghappsmanager
+# GitHub Apps Manager (ghappsmanager)
 
 Install and update macOS apps from GitHub releases. You list the apps in a Markdown file, and the tool tells you what is out of date and installs it after you confirm.
 
