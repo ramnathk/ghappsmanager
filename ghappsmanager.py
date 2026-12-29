@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Install and update macOS apps from GitHub releases, as listed in apps.md."""
+"""Install and update macOS apps from GitHub releases, as listed in github-apps-manifest.md."""
 import argparse, hashlib, json, logging, logging.handlers, os, platform, plistlib
 import re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -54,34 +54,44 @@ class Manifest:
             self.text = f.read()
         self.lines = self.text.splitlines(True)
 
+    def _live(self):
+        """(index, line) for every line outside <!-- --> comment blocks."""
+        hidden = False
+        for n, raw in enumerate(self.lines):
+            hidden = hidden or raw.lstrip().startswith("<!--")
+            if not hidden:
+                yield n, raw
+            elif "-->" in raw:
+                hidden = False
+
     def entries(self):
         out, seen, section = [], {}, None
-        for n, raw in enumerate(self.lines):
+        for n, raw in self._live():
             line = raw.rstrip()
             if line.startswith("## "):
                 section = line[3:].strip().lower()
-            if section != "apps" or not line.startswith(("- ", "* ")):
+            if section != "installed" or not line.startswith(("- ", "* ")):
                 continue
             m = LINE.match(line)
             if not m:
-                raise Fail("apps.md line %d is not 'owner/repo @ version': %s" % (n + 1, line))
+                raise Fail("github-apps-manifest.md line %d is not 'owner/repo @ version': %s" % (n + 1, line))
             opts = {}
             for part in filter(None, (p.strip() for p in m.group(3).split("|"))):
                 key, _, value = part.partition("=")
                 if key not in ("pre", "app"):
-                    raise Fail("apps.md line %d: unknown option %r" % (n + 1, key))
+                    raise Fail("github-apps-manifest.md line %d: unknown option %r" % (n + 1, key))
                 opts[key] = value or True
             app = opts.get("app")
             key = (m.group(1) + ("|" + app if app else "")).lower()
             if key in seen:
-                raise Fail("apps.md lines %d and %d are duplicates" % (seen[key], n + 1))
+                raise Fail("github-apps-manifest.md lines %d and %d are duplicates" % (seen[key], n + 1))
             seen[key] = n + 1
             out.append({"repo": m.group(1), "spec": m.group(2), "pre": "pre" in opts,
                         "app": app, "key": key, "raw": raw})
         return out
 
     def _index(self, entry):
-        return self.lines.index(entry["raw"])
+        return next(n for n, raw in self._live() if raw == entry["raw"])
 
     def set_spec(self, entry, spec):
         i = self._index(entry)
@@ -108,9 +118,9 @@ class Manifest:
         self.save()
 
     def add(self, line):
-        head = [i for i, l in enumerate(self.lines) if l.strip().lower() == "## apps"]
+        head = [i for i, l in enumerate(self.lines) if l.strip().lower() == "## installed"]
         if not head:
-            self.lines += ["\n## Apps\n"]
+            self.lines += ["\n## Installed\n"]
             head = [len(self.lines) - 1]
         i = head[0] + 1
         while i < len(self.lines) and not self.lines[i].startswith("## "):
@@ -126,11 +136,11 @@ class Manifest:
     def save(self):
         with open(self.path, newline="", encoding="utf-8") as f:
             if f.read() != self.text:
-                raise Fail("apps.md changed while running; nothing written")
+                raise Fail("github-apps-manifest.md changed while running; nothing written")
         text = "".join(self.lines)
         shutil.copy2(self.path, str(self.path) + ".bak")
         atomic_write(self.path, text)
-        log.info("apps.md rewritten:\n%s", text)
+        log.info("github-apps-manifest.md rewritten:\n%s", text)
         self.text = text
 
 
@@ -439,7 +449,7 @@ def save_state(path, data):
 
 
 def process(folder, sync, only):
-    manifest = Manifest(folder / "apps.md")
+    manifest = Manifest(folder / "github-apps-manifest.md")
     state_path = folder / "state.json"
     data = json.loads(state_path.read_text()) if state_path.exists() else {}
     states = data.setdefault("apps", {})
@@ -448,7 +458,7 @@ def process(folder, sync, only):
     if only:
         entries = [e for e in entries if only.lower() in (e["repo"].lower(), e["repo"].split("/")[1].lower())]
         if not entries:
-            raise Fail("%s is not in apps.md" % only)
+            raise Fail("%s is not in github-apps-manifest.md" % only)
     plan, failed = [], 0
     for e in entries:
         try:
@@ -483,7 +493,7 @@ def process(folder, sync, only):
 
     if not sync:
         if plan:
-            say("run 'apps.py sync' to apply (compatibility is checked after download)")
+            say("run 'ghappsmanager.py sync' to apply (compatibility is checked after download)")
         return failed
 
     for e, action, usable, info, known in plan:
@@ -494,7 +504,7 @@ def process(folder, sync, only):
                 if choice in ("a", "d"):
                     (manifest.archive if choice == "a" else manifest.delete)(e)
                     states.pop(e["key"], None)
-                    say("  %s" % ("archived" if choice == "a" else "removed from apps.md"))
+                    say("  %s" % ("archived" if choice == "a" else "removed from github-apps-manifest.md"))
                 if choice != "r":
                     continue
             elif action == "adopt":
@@ -536,11 +546,11 @@ def setup_logging(folder):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--dir", type=Path, default=Path(__file__).resolve().parent, help="folder with apps.md")
+    ap.add_argument("--dir", type=Path, default=Path(__file__).resolve().parent, help="folder with github-apps-manifest.md")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("status", help="show what would change (default)")
     sub.add_parser("sync", help="install and update, asking first").add_argument("name", nargs="?")
-    add = sub.add_parser("add", help="add a repo to apps.md")
+    add = sub.add_parser("add", help="add a repo to github-apps-manifest.md")
     add.add_argument("url")
     add.add_argument("spec", nargs="?", default="latest")
     args = ap.parse_args()
@@ -551,7 +561,7 @@ def main():
             line = "- %s @ %s" % (args.url, args.spec)
             if not LINE.match(line):
                 raise Fail("not a GitHub repo URL or owner/repo: " + args.url)
-            Manifest(args.dir / "apps.md").add(line)
+            Manifest(args.dir / "github-apps-manifest.md").add(line)
             say("added: " + line)
             return 0
         return 1 if process(args.dir, args.cmd == "sync", getattr(args, "name", None)) else 0

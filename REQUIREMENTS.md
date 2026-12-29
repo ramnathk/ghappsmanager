@@ -4,17 +4,22 @@ A macOS-only CLI that installs and updates apps from GitHub releases, driven by 
 One Python 3.9 script (standard library only) using `gh` and macOS tools.
 First target: Intel x86_64, macOS 15.
 
-## Manifest (`apps.md`)
+## Manifest (`github-apps-manifest.md`)
 
 ```
-## Apps
+## Installed
 - thaw-app/Thaw @ 2.x | pre | app=Thaw.app
 - rxhanson/Rectangle @ latest
 
 ## Archived
-- owner/repo @ 1.4 | app=Foo.app
+- owner/repo @ 1.4 | app=Foo.app — why it was dropped
+
+## Considering
+- owner/repo — why it looks interesting
 ```
 
+- `Archived` and `Considering` are ignored by the tool; each bullet can carry a free-form note, continued on indented lines.
+- Lines inside `<!-- -->` blocks are ignored.
 - One bullet per app. Full GitHub URLs are accepted.
 - `app=` is needed only when a repo is ambiguous (Thaw's repo also releases Punkto).
 - Rewrites change only the affected line, keep a `.bak`, are atomic, and stop if the file changed during the run.
@@ -38,9 +43,20 @@ First target: Intel x86_64, macOS 15.
 
 ## Commands
 
-- `apps`: status (new, current, update, drift, removed, incompatible)
-- `apps sync [name]`: show plan, confirm, apply; one failure does not stop the rest
-- `apps add <url>`: optional
+- `ghappsmanager`: status (new, current, update, drift, removed, incompatible)
+- `ghappsmanager sync [name]`: show plan, confirm, apply; one failure does not stop the rest
+- `ghappsmanager add <url>`: optional
+
+## Scan (not implemented yet)
+
+`ghappsmanager scan [dir]` finds installed apps that come from GitHub and adds them to `Installed`.
+
+- Scans `~/Applications` by default.
+- Identifies the repo from local evidence only: the `SUFeedURL` in `Info.plist` (`github.com`, `raw.githubusercontent.com` or `owner.github.io`), then the recorded download URL (`kMDItemWhereFroms`).
+- A candidate must have GitHub releases with an installable asset. `github.io` addresses need extra care: the path is not always the app's repo.
+- No guessing by name. Apps with no identified repo are listed in the output, and not written.
+- Skips App Store copies and repos already anywhere in the manifest.
+- Shows the proposed lines and asks before writing `owner/repo @ latest | app=Name.app`.
 
 ## Out of scope
 
