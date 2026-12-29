@@ -8,6 +8,10 @@ It is one Python script with no third-party packages. It was written for an Inte
 
 I first tried [Komi Store](https://github.com/komi-store/komi-store), a friendly-looking project for getting apps from GitHub releases. It was a bit too fiddly for my needs, so I wrote this small command-line tool instead. If you would like a graphical app store, do give it a look.
 
+## One file to keep track
+
+A single Markdown file, `github-apps-manifest.md`, holds what you have installed, what you are considering, and what you used in the past, with notes on why you gave it up. It is plain text, so you can read and edit it in any editor.
+
 ## Requirements
 
 - macOS, with `/usr/bin/python3` (comes with the Command Line Tools: `xcode-select --install`)
