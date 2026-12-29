@@ -2,6 +2,7 @@
 """Install and update macOS apps from GitHub releases, as listed in github-apps-manifest.md."""
 import argparse, hashlib, json, logging, logging.handlers, os, platform, plistlib
 import fnmatch, re, shutil, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 log = logging.getLogger("apps")
@@ -624,13 +625,20 @@ def process(folder, apply, only):
     def report(entry, text):
         say("%-*s  %s" % (width, app_name(entry), text))
 
+    # ask GitHub about every app at once; errors surface at .result(), on that app's line
+    with ThreadPoolExecutor(8) as pool:
+        fetched = {(e["repo"], e["spec"], e["tag"]): pool.submit(fetch_releases, e["repo"], e["spec"], e["tag"])
+                   for e in entries}
+
     for e in entries:
         try:
             state = states.get(e["key"], {})
             info = find_app(e, state)
             record_drift(manifest, e, state, info)
             pattern = e["tag"]
-            found = matching(fetch_releases(e["repo"], e["spec"], pattern), e["spec"], e["pre"], pattern)
+            key = (e["repo"], e["spec"], pattern)  # record_drift may have moved a pin since the prefetch
+            releases = fetched[key].result() if key in fetched else fetch_releases(*key)
+            found = matching(releases, e["spec"], e["pre"], pattern)
 
             # incompatibility is remembered per macOS version, and per file for tags like 'nightly'
             def known(r, e=e):
