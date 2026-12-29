@@ -66,10 +66,18 @@ First target: Intel x86_64, macOS 15.
 
 ## Commands
 
-- `ghappsmanager`: status (new, current, update, drift, removed, incompatible)
-- `ghappsmanager sync [name]`: show plan, confirm, apply; one failure does not stop the rest
-- `ghappsmanager add <url>`: optional
+- `ghappsmanager`: show `--help`
+- `ghappsmanager status`: new, current, update, drift, removed, incompatible
+- `ghappsmanager apply [name]`: show plan, confirm, apply; one failure does not stop the rest
+- No `add` command: apps are added and removed by editing the manifest, and `--help` says so
 - `ghappsmanager doctor`: list problems and change nothing: `gh` missing or logged out, bad manifest or state file, apps with two copies, leftover update backups, tracked apps missing from disk, App Store copies, a repo in two sections, state without a manifest line
+
+## Help and output
+
+- `ghappsmanager --help` (or `-h`) lists the commands and `--dir`, with examples and the full paths of the manifest and log file (in the default folder, worked out from the current user's home at run time).
+- `ghappsmanager <command> --help` describes that command and its arguments.
+- Help exits 0 and needs no manifest, network or `gh`; it writes nothing.
+- `status` prints one plain-English line per app, then either the command to run next or "Nothing to do."
 
 ## Install (`build.sh`)
 
@@ -103,5 +111,5 @@ Manifest rewriting leaves unrelated text byte-for-byte unchanged.
 1. Version rule is per app: `latest`, `2.x`, `2.1.x` or an exact tag.
 2. Stable releases only, unless the line has `| pre`.
 3. An app that updated itself is recorded on the next run (including `status`); an exact pin follows it.
-4. One Mac; the list lives in this folder.
+4. One Mac; there is one manifest per Mac.
 5. Detailed logs in `logs/apps.log`.

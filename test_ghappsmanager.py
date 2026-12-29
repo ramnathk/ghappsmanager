@@ -163,6 +163,22 @@ class Tests(unittest.TestCase):
             for text in ("2 copies of B", ".C.app.old", "also under Archived", "not on disk", "z/gone"):
                 self.assertIn(text, out)
 
+    def test_help_and_plain_status(self):
+        with mock.patch.object(ghappsmanager, "setup_logging") as writes:
+            for argv in (["--help"], ["apply", "--help"], ["doctor", "-h"]):
+                with mock.patch("sys.argv", ["x"] + argv), self.assertRaises(SystemExit) as end:
+                    ghappsmanager.main()
+                self.assertEqual(end.exception.code, 0)
+            with mock.patch("sys.argv", ["x"]), mock.patch("sys.stdout"):
+                self.assertEqual(ghappsmanager.main(), 0)  # no command: help only
+        writes.assert_not_called()
+        for name in ("github-apps-manifest.md", "apps.log"):
+            self.assertRegex(ghappsmanager.parser().format_help(), "/.*" + name)
+        d = ghappsmanager.describe
+        self.assertEqual(d("adopt", "2.0", "v2.0"), "2.0 is installed but not tracked yet")
+        self.assertEqual(d("update", "1.0", "v1.1"), "update available: 1.0 -> 1.1")
+        self.assertEqual(d("update", "nightly", "nightly"), "nightly has a new build")
+
     def test_default_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
             here = Path(tmp)

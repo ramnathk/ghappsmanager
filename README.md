@@ -27,8 +27,8 @@ cd ghappsmanager
 Edit `github-apps-manifest.md` to list your own apps under `## Installed` (it ships with the author's list), then:
 
 ```sh
-./ghappsmanager.py          # show what would change
-./ghappsmanager.py sync     # install and update, asking first
+./ghappsmanager.py status   # show what would change
+./ghappsmanager.py apply    # install and update, asking first
 ```
 
 ## Install
@@ -37,20 +37,21 @@ Edit `github-apps-manifest.md` to list your own apps under `## Installed` (it sh
 ./build.sh
 ```
 
-This runs the tests, then copies the script to `~/.local/bin/ghappsmanager`. Your manifest goes to `~/.config/ghappsmanager/`, where `state.json` and `logs/` also live. Finder hides that folder; open it with `open ~/.config/ghappsmanager`. From then on, edit the manifest there: running `build.sh` again updates the script and leaves your list alone.
+This runs the tests, then copies the script to `~/.local/bin/ghappsmanager`. Your manifest goes to `~/.config/ghappsmanager/`, where `state.json` and `logs/` also live. Finder hides that folder; open it with `open ~/.config/ghappsmanager`. From then on, edit the manifest there: running `build.sh` again updates the script and leaves your manifest alone. The folder is under your own home folder, and `ghappsmanager --help` prints the full path.
 
 ```sh
-ghappsmanager   # needs ~/.local/bin on your PATH
+ghappsmanager status   # needs ~/.local/bin on your PATH
 ```
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `status` (default) | Shows each app's state. Installs nothing, but records apps that updated themselves. |
-| `sync [name]` | Shows the plan, asks, then applies it. |
-| `add <owner/repo or URL> [version]` | Adds a line to the manifest. |
+| `status` | Shows each app's state. Installs nothing, but records apps that updated themselves. |
+| `apply [name]` | Shows the plan, asks, then applies it. |
 | `doctor` | Lists problems and changes nothing. |
+
+With no command it prints the help. `--help` also works after any command. To add or remove an app, edit the manifest.
 
 `--dir <folder>` (before the command) uses a manifest kept in another folder.
 

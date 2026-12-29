@@ -144,22 +144,6 @@ class Manifest:
             self.lines[head + 1:head + 1] = block
         self.save()
 
-    def add(self, line):
-        head = self._heading("## installed")
-        if head is None:
-            self.lines += ["\n## Installed\n"]
-            head = len(self.lines) - 1
-        i = head + 1
-        while i < len(self.lines) and not self.lines[i].startswith("## "):
-            i += 1
-        while i > head + 1 and not self.lines[i - 1].strip():
-            i -= 1
-        if not self.lines[i - 1].endswith("\n"):
-            self.lines[i - 1] += "\n"
-        self.lines.insert(i, line + "\n")
-        self.entries()  # validate before writing
-        self.save()
-
     def save(self):
         with open(self.path, newline="", encoding="utf-8") as f:
             if f.read() != self.text:
@@ -598,11 +582,30 @@ def alternatives(entry, known, bad):
     return "; try " + ", ".join(tags[:3]) if tags else ""
 
 
+def app_name(entry):
+    return Path(entry["app"]).stem if entry["app"] else entry["repo"].split("/")[1]
+
+
+def describe(action, have, tag, pattern=None):
+    """One plain-English line for what status found."""
+    want = bare(tag, pattern).lstrip("vV")
+    return {
+        "new": "not installed, %s is available" % want,
+        "removed": "was installed, now missing",
+        "adopt": "%s is installed but not tracked yet" % have,
+        "current": "up to date (%s)" % have,
+        "update": "update available: %s -> %s" % (have, want) if have != want else "%s has a new build" % want,
+        "downgrade": "WARNING: your line asks for %s, older than the installed %s" % (want, have),
+        "newer": "%s is installed, newer than %s; pin an exact version to downgrade" % (have, want),
+        "appstore": "%s is from the App Store, left alone" % have,
+    }[action]
+
+
 def save_state(path, data):
     atomic_write(path, json.dumps(data, indent=2, sort_keys=True))
 
 
-def process(folder, sync, only):
+def process(folder, apply, only):
     manifest = Manifest(folder / "github-apps-manifest.md")
     state_path = folder / "state.json"
     data = json.loads(state_path.read_text()) if state_path.exists() else {}
@@ -616,6 +619,11 @@ def process(folder, sync, only):
         if not entries:
             raise Fail("%s is not in github-apps-manifest.md" % only)
     plan, failed = [], 0
+    width = max((len(app_name(e)) for e in entries), default=0)
+
+    def report(entry, text):
+        say("%-*s  %s" % (width, app_name(entry), text))
+
     for e in entries:
         try:
             state = states.get(e["key"], {})
@@ -634,8 +642,8 @@ def process(folder, sync, only):
                 why = [bad[known(r)] for r in found if known(r) in bad]
                 if why:
                     failed += 1
-                    say("incompatible %s '@ %s': %s%s" % (e["repo"], e["spec"], why[0],
-                        alternatives(e, known, bad) if is_exact(e["spec"]) else ""))
+                    report(e, "cannot run on this Mac (@ %s): %s%s" % (e["spec"], why[0],
+                           alternatives(e, known, bad) if is_exact(e["spec"]) else ""))
                     continue
                 hint = "" if e["pre"] or is_exact(e["spec"]) else "; add '| pre' to allow prereleases"
                 raise Fail("no compatible release for '@ %s'%s" % (e["spec"], hint))
@@ -645,12 +653,7 @@ def process(folder, sync, only):
                 action = "update"
             if info and info["mas"]:
                 action = "appstore"
-            have = info["version"] if info else "-"
-            say("%-9s %-32s installed %-12s wanted %s -> %s" % (action, e["repo"], have, e["spec"], tag))
-            if action == "newer":
-                say("  installed version is newer; pin an exact version to downgrade")
-            if action == "downgrade":
-                say("  WARNING: %s is older than the installed version" % tag)
+            report(e, describe(action, info["version"] if info else "-", tag, pattern))
             if info and not state:
                 log.info("found manual install: %s", info)
             if action in ("new", "removed", "adopt", "update", "downgrade"):
@@ -658,17 +661,19 @@ def process(folder, sync, only):
         except Exception as err:
             failed += 1
             log.debug("failure", exc_info=True)
-            say("ERROR     %s: %s" % (e["repo"], err))
+            report(e, "ERROR: %s" % err)
         finally:
             save_state(state_path, data)
 
-    if not sync:
+    if not apply:
         if plan:
-            say("run 'ghappsmanager sync' to apply (compatibility is checked after download)")
+            say("\nTo act on this, run: ghappsmanager apply (it asks before each change)")
+        elif not failed:
+            say("\nNothing to do.")
         return failed
 
     for e, action, usable, info, known in plan:
-        say("\n%s: %s" % (e["repo"], action))
+        say("\n%s (%s)" % (app_name(e), e["repo"]))
         try:
             if action == "removed":
                 choice = ask("  was installed, now missing. [a]rchive / [r]einstall / [d]elete line / [s]kip (a): ", "a")
@@ -679,7 +684,7 @@ def process(folder, sync, only):
                 if choice != "r":
                     continue
             elif action == "adopt":
-                if ask("  already installed by hand. Track it? [y/N] ") == "y":
+                if ask("  track the installed copy? Nothing is downloaded. [y/N] ") == "y":
                     tag = usable[0]["tag_name"]
                     if ver(bare(tag, e["tag"])) != ver(info["version"]):
                         tag = tag_for(e, info["version"]) or info["version"]
@@ -773,7 +778,7 @@ def doctor(folder):
         except Fail:
             continue  # two copies: already listed above
         if state and not info:
-            problems.append("%s is tracked but not on disk; run sync" % e["repo"])
+            problems.append("%s is tracked but not on disk; run apply" % e["repo"])
         if info and info["mas"]:
             problems.append("%s is an App Store copy, so it will not be updated" % e["repo"])
     keys = {e["key"] for e in entries}
@@ -795,17 +800,48 @@ def default_dir(here=Path(__file__).resolve().parent):
     return here if (here / "github-apps-manifest.md").exists() else Path.home() / ".config" / "ghappsmanager"
 
 
+HELP_EPILOG = """\
+examples:
+  ghappsmanager status                  see what would change
+  ghappsmanager apply                   install and update, asking first
+  ghappsmanager apply Thaw              only one app
+
+files (--dir changes the folder):
+  manifest  %(manifest)s
+  log       %(log)s
+
+note: to add or remove an app, edit the manifest. Under '## Installed', one line per app:
+  - owner/repo @ latest                 or 2.x, 2.1.x, an exact tag
+
+'ghappsmanager <command> --help' describes one command."""
+
+
+def parser():
+    folder = default_dir()
+    epilog = HELP_EPILOG % {"manifest": folder / "github-apps-manifest.md", "log": folder / "logs" / "apps.log"}
+    ap = argparse.ArgumentParser(prog="ghappsmanager", epilog=epilog,
+                                 description="Install and update macOS apps from GitHub releases.",
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dir", type=Path, default=folder,
+                    help="folder with the manifest (goes before the command)")
+    sub = ap.add_subparsers(dest="cmd", title="commands", metavar="<command>")
+
+    def command(name, text):
+        return sub.add_parser(name, help=text, description=text[0].upper() + text[1:] + ".")
+
+    command("status", "show what would change")
+    command("apply", "install and update, asking first").add_argument(
+        "name", nargs="?", help="only this app: repo name or owner/repo")
+    command("doctor", "look for problems, changing nothing")
+    return ap
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--dir", type=Path, default=default_dir(), help="folder with github-apps-manifest.md")
-    sub = ap.add_subparsers(dest="cmd")
-    sub.add_parser("status", help="show what would change (default)")
-    sub.add_parser("sync", help="install and update, asking first").add_argument("name", nargs="?")
-    add = sub.add_parser("add", help="add a repo to github-apps-manifest.md")
-    add.add_argument("url")
-    add.add_argument("spec", nargs="?", default="latest")
-    sub.add_parser("doctor", help="look for problems; changes nothing")
+    ap = parser()
     args = ap.parse_args()
+    if not args.cmd:
+        ap.print_help()
+        return 0
     setup_logging(args.dir)
     log.info("=== %s | macOS %s %s", sys.argv[1:], OS_VERSION, ARCH)
     try:
@@ -815,14 +851,7 @@ def main():
                 say("- " + p)
             say("%d problem(s) found" % len(problems))
             return 1 if problems else 0
-        if args.cmd == "add":
-            line = "- %s @ %s" % (args.url, args.spec)
-            if not LINE.match(line):
-                raise Fail("not a GitHub repo URL or owner/repo: " + args.url)
-            Manifest(args.dir / "github-apps-manifest.md").add(line)
-            say("added: " + line)
-            return 0
-        return 1 if process(args.dir, args.cmd == "sync", getattr(args, "name", None)) else 0
+        return 1 if process(args.dir, args.cmd == "apply", getattr(args, "name", None)) else 0
     except Fail as err:
         say("ERROR: %s" % err)
         return 1

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the script to ~/.local/bin and, first time only, your list to ~/.config/ghappsmanager.
+# Install the script to ~/.local/bin and, first time only, your manifest to ~/.config/ghappsmanager.
 set -eu
 cd "$(dirname "$0")"
 
@@ -34,4 +34,4 @@ for f in github-apps-manifest.md state.json; do
         cp "$f" "$HOME/.config/ghappsmanager/$f"
     fi
 done
-echo "installed ~/.local/bin/ghappsmanager, list in ~/.config/ghappsmanager"
+echo "installed ~/.local/bin/ghappsmanager, manifest in ~/.config/ghappsmanager"
