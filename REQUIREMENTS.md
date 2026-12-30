@@ -26,7 +26,7 @@ First target: Intel x86_64, macOS 15.
   - `app=Name.app`: only when a repo is ambiguous (Thaw's repo also releases Punkto).
   - `asset=<pattern>`: which download to use, e.g. `asset=*.dmg`.
   - `tag=<pattern>`: which tags belong to this app, e.g. `tag=desktop-v*`.
-  - `dir=<folder>`: where to install, and which copy to manage. Default for new apps is `/Applications`.
+  - `dir=<folder>`: where to install, and which copy to manage. Default for new apps is `~/Applications`.
 - Indented lines belong to the bullet above, and are archived or deleted with it.
 - Rewrites change only the affected line, keep a `.bak`, are atomic, and stop if the file changed during the run.
 - Malformed or duplicate lines: report the line number, change nothing.
@@ -53,6 +53,7 @@ First target: Intel x86_64, macOS 15.
 - Within one version: stable, then rc, beta, alpha, then by number.
 - A tag that is not a version (`nightly`) is updated when its file digest changes.
 - If a download holds no app, try the next one.
+- Builds marked `noavx2`: rank them last if the CPU has AVX2, first if it does not. The log records AVX2 next to the macOS version and arch. `asset=` overrides this.
 - Never reinstall the installed version because a newer release is incompatible.
 
 ## Safety
@@ -69,7 +70,7 @@ First target: Intel x86_64, macOS 15.
 - `ghappsmanager`: show `--help`
 - `ghappsmanager status`: new, current, update, drift, removed, incompatible
 - `ghappsmanager apply [name]`: show plan, confirm, apply; one failure does not stop the rest
-- No `add` command: apps are added and removed by editing the manifest, and `--help` says so
+- `ghappsmanager add <repo>`: add one app and install it (see Add). Removing is still done by editing the manifest
 - `ghappsmanager doctor`: list problems and change nothing: `gh` missing or logged out, bad manifest or state file, apps with two copies, leftover update backups, tracked apps missing from disk, App Store copies, a repo in two sections, state without a manifest line
 
 ## Help and output
@@ -85,6 +86,21 @@ First target: Intel x86_64, macOS 15.
 - Copies `ghappsmanager.py` to `~/.local/bin/ghappsmanager`, replacing the previous copy.
 - Copies the manifest and `state.json` to `~/.config/ghappsmanager` only if they are not there yet. It never overwrites them.
 - The script uses the manifest next to it if there is one (a repo checkout), else `~/.config/ghappsmanager`. `--dir` overrides both.
+
+## Add
+
+`ghappsmanager add https://github.com/engeldlgado/toshllm` adds the app to the manifest and installs it. `owner/repo` is accepted too.
+
+- Uses the same manifest as the other commands (`~/.config/ghappsmanager` when installed; `--dir` overrides).
+- Writes `- owner/repo @ latest` at the end of `## Installed`, then installs that app only.
+- Running `add` is the consent to install: no extra "install?" question. All other questions still apply (which download, unsigned or ad-hoc app, quit a running app, Apple's Installer).
+- **Tracked** means installed successfully and recorded in `state.json`. Only then does the line stay.
+- On any failure, decline or Ctrl-C, the manifest is put back as it was, nothing is recorded, and the exit code is not 0. If the process is killed, the line may remain; `status` then shows it as not installed.
+- Already installed by hand: offer to adopt it. Adopting counts as success; declining does not.
+- Already under `Installed`: change no line, say so, and name `apply <name>`.
+- Listed under `Considering` or `Archived`: on success, move it to `Installed` with its notes. On failure, leave it where it was.
+- A URL that is not a GitHub repo, or a repo with no usable release: say why and change nothing.
+- No options: for `pre`, `app=`, `asset=` or `dir=` (a PKG download needs `app=`), edit the manifest and run `apply`.
 
 ## Scan (not implemented yet)
 

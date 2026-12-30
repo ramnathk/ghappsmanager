@@ -8,8 +8,8 @@ from pathlib import Path
 log = logging.getLogger("apps")
 ARCH = platform.machine()
 OS_VERSION = platform.mac_ver()[0]
-# APPS_DIRS overrides the install/search folders (for testing).
-APP_DIRS = [Path(p) for p in os.environ.get("APPS_DIRS", "/Applications:" + str(Path.home() / "Applications")).split(":")]
+# Search folders; new apps go in the first. APPS_DIRS overrides them (for testing).
+APP_DIRS = [Path(p) for p in os.environ.get("APPS_DIRS", str(Path.home() / "Applications") + ":/Applications").split(":")]
 LINE = re.compile(r"^- +(?:https://github\.com/)?([\w.-]+/[\w.-]+?)/? +@ +([^\s|]+) *((?:\|[^|]*)*)$")
 LOOSE = re.compile(r"^\s*[-*]\s*[^\s@|]+/[^\s@|]+\s*@")
 
@@ -53,6 +53,10 @@ def run(*cmd, check=True):
     if check and p.returncode:
         raise Fail("%s failed: %s" % (cmd[0], (p.stderr or p.stdout).strip()[-500:]))
     return p
+
+
+# builds marked 'noavx2' are for older Intel CPUs; only x86_64 needs asking
+AVX2 = ARCH != "x86_64" or "AVX2" in run("sysctl", "-n", "machdep.cpu.leaf7_features", check=False).stdout.split()
 
 
 # ---------- manifest ----------
@@ -128,6 +132,33 @@ class Manifest:
 
     def _heading(self, title):
         return next((i for i, l in self._live() if l.strip().lower() == title), None)
+
+    def add(self, repo):
+        """Put 'repo @ latest' at the end of Installed, moving a Considering or Archived bullet there."""
+        nl = "\r\n" if "\r\n" in self.text else "\n"
+        section, options, notes = None, "", []
+        for n, raw in self._live():
+            if raw.startswith("## "):
+                section = raw[3:].strip().lower()
+            m = re.match(r"- +(?:https://github\.com/)?%s/?(?=\s|$)(.*)" % re.escape(repo), raw.rstrip(), re.I)
+            if m and section in ("considering", "archived"):
+                head, *note = re.split(r" +(?:\u2014|\u2013|-) +", m.group(1), maxsplit=1)
+                options = head[head.index("|"):].rstrip() if "|" in head else ""
+                block = self._take({"raw": raw})
+                notes = ["  " + x + nl for x in note] + [l.rstrip("\r\n") + nl for l in block[1:]]
+                break
+        new = ["- %s @ latest%s%s" % (repo, " " + options if options else "", nl)] + notes
+        head = self._heading("## installed")
+        if self.lines and not self.lines[-1].endswith("\n"):
+            self.lines[-1] += nl
+        if head is None:
+            self.lines += [nl, "## Installed" + nl] + new
+        else:
+            end = next((i for i, l in self._live() if i > head and l.startswith("## ")), len(self.lines))
+            while not self.lines[end - 1].strip():
+                end -= 1
+            self.lines[end:end] = new
+        self.save()
 
     def delete(self, entry):
         self._take(entry)
@@ -210,7 +241,7 @@ def matching(releases, spec, pre, pattern=None):
     return sorted(out, key=lambda r: order(name(r), r["prerelease"]), reverse=True)
 
 
-def asset_groups(assets, arch=ARCH, pattern=None):
+def asset_groups(assets, arch=ARCH, pattern=None, avx2=AVX2):
     """Installable assets grouped by preference, best group first. pattern (asset=) overrides the name filters."""
     scored = []
     for a in assets:
@@ -227,13 +258,14 @@ def asset_groups(assets, arch=ARCH, pattern=None):
             continue
         native = intel if arch == "x86_64" else arm
         arch_score = 0 if native and not (arm and intel) else 1 if universal or (arm and intel) else 2
-        scored.append(((arch_score, [".zip", ".dmg", ".pkg"].index(ext)), a))
+        cpu = 0 if pattern or ("noavx2" in name) != avx2 else 1
+        scored.append(((arch_score, cpu, [".zip", ".dmg", ".pkg"].index(ext)), a))
     return [[a for s, a in scored if s == score] for score in sorted({s for s, _ in scored})]
 
 
-def rank_assets(assets, arch=ARCH, pattern=None):
+def rank_assets(assets, arch=ARCH, pattern=None, avx2=AVX2):
     """Installable assets tied for best; usually exactly one."""
-    groups = asset_groups(assets, arch, pattern)
+    groups = asset_groups(assets, arch, pattern, avx2)
     return groups[0] if groups else []
 
 
@@ -606,7 +638,7 @@ def save_state(path, data):
     atomic_write(path, json.dumps(data, indent=2, sort_keys=True))
 
 
-def process(folder, apply, only):
+def process(folder, apply, only, adding=False):
     manifest = Manifest(folder / "github-apps-manifest.md")
     state_path = folder / "state.json"
     data = json.loads(state_path.read_text()) if state_path.exists() else {}
@@ -683,7 +715,7 @@ def process(folder, apply, only):
     for e, action, usable, info, known in plan:
         say("\n%s (%s)" % (app_name(e), e["repo"]))
         try:
-            if action == "removed":
+            if action == "removed" and not adding:
                 choice = ask("  was installed, now missing. [a]rchive / [r]einstall / [d]elete line / [s]kip (a): ", "a")
                 if choice in ("a", "d"):
                     (manifest.archive if choice == "a" else manifest.delete)(e)
@@ -699,7 +731,7 @@ def process(folder, apply, only):
                     states[e["key"]] = dict(tag=tag, bundle_id=info["bundle_id"],
                                             version=info["version"], path=info["path"], team=team_id(info["path"]))
                 continue
-            else:
+            elif not adding:  # typing 'add' is the consent to install
                 verb = {"new": "install", "downgrade": "DOWNGRADE to"}.get(action, "change to")
                 if ask("  %s %s? [y/N] " % (verb, usable[0]["tag_name"])) != "y":
                     continue
@@ -730,6 +762,37 @@ def process(folder, apply, only):
         finally:
             save_state(state_path, data)
     return failed
+
+
+# ---------- add ----------
+
+def add(folder, url):
+    """Write the line, install, and take the line back out unless the app ends up tracked."""
+    m = re.match(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+    if not m:
+        raise Fail("%s is not a GitHub repository: use owner/repo or https://github.com/owner/repo" % url)
+    repo = m.group(1)
+    manifest = Manifest(folder / "github-apps-manifest.md")
+    have = [e for e in manifest.entries() if e["repo"].lower() == repo.lower()]
+    if have:
+        say("%s is already under Installed; run: ghappsmanager apply %s" % (have[0]["repo"], have[0]["repo"]))
+        return 0
+    original = manifest.text
+    manifest.add(repo)
+    written, tracked = manifest.text, False
+    try:
+        key = next(e["key"] for e in manifest.entries() if e["repo"] == repo)
+        failed = process(folder, True, repo, adding=True)
+        state_path = folder / "state.json"
+        tracked = not failed and key in json.loads(state_path.read_text())["apps"]
+    finally:
+        if not tracked:
+            if Manifest(manifest.path).text == written:
+                atomic_write(manifest.path, original)
+                say("%s was not added; the manifest is unchanged" % repo)
+            else:
+                say("%s was not installed, but the manifest changed during the run: remove its line yourself" % repo)
+    return 0 if tracked else 1
 
 
 # ---------- doctor ----------
@@ -812,14 +875,25 @@ HELP_EPILOG = """\
 examples:
   ghappsmanager status                  see what would change
   ghappsmanager apply                   install and update, asking first
-  ghappsmanager apply Thaw              only one app
+  ghappsmanager apply Thaw              only one app, by repo name
+  ghappsmanager apply thaw-app/Thaw     only one app, by owner/repo
+  ghappsmanager add rxhanson/Rectangle  add an app and install it
+  ghappsmanager add https://github.com/engeldlgado/toshllm
+  ghappsmanager doctor                  list problems, change nothing
+  ghappsmanager --dir ~/myapps status   use a manifest in another folder
 
 files (--dir changes the folder):
   manifest  %(manifest)s
   log       %(log)s
 
-note: to add or remove an app, edit the manifest. Under '## Installed', one line per app:
-  - owner/repo @ latest                 or 2.x, 2.1.x, an exact tag
+note: to remove an app or set options, edit the manifest. Under '## Installed', one line per app:
+  - owner/repo @ latest                        newest stable release
+  - owner/repo @ 2.x                           stay on version 2 (or 2.1.x, or an exact tag)
+  - owner/repo @ latest | pre                  allow prereleases
+  - owner/repo @ latest | app=Name.app         which app, if the repo releases several
+  - owner/repo @ latest | asset=*.dmg          which download
+  - owner/repo @ latest | tag=desktop-v*       which tags
+  - owner/repo @ latest | dir=/Applications    where to install (default ~/Applications)
 
 'ghappsmanager <command> --help' describes one command."""
 
@@ -840,6 +914,8 @@ def parser():
     command("status", "show what would change")
     command("apply", "install and update, asking first").add_argument(
         "name", nargs="?", help="only this app: repo name or owner/repo")
+    command("add", "add an app to the manifest and install it").add_argument(
+        "repo", help="owner/repo or its https://github.com/ address")
     command("doctor", "look for problems, changing nothing")
     return ap
 
@@ -851,7 +927,7 @@ def main():
         ap.print_help()
         return 0
     setup_logging(args.dir)
-    log.info("=== %s | macOS %s %s", sys.argv[1:], OS_VERSION, ARCH)
+    log.info("=== %s | macOS %s %s | AVX2 %s", sys.argv[1:], OS_VERSION, ARCH, "yes" if AVX2 else "no")
     try:
         if args.cmd == "doctor":
             problems = doctor(args.dir)
@@ -859,6 +935,8 @@ def main():
                 say("- " + p)
             say("%d problem(s) found" % len(problems))
             return 1 if problems else 0
+        if args.cmd == "add":
+            return add(args.dir, args.repo)
         return 1 if process(args.dir, args.cmd == "apply", getattr(args, "name", None)) else 0
     except Fail as err:
         say("ERROR: %s" % err)

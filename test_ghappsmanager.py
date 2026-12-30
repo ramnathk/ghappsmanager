@@ -179,6 +179,36 @@ class Tests(unittest.TestCase):
         self.assertEqual(d("update", "1.0", "v1.1"), "update available: 1.0 -> 1.1")
         self.assertEqual(d("update", "nightly", "nightly"), "nightly has a new build")
 
+    def test_add_keeps_the_line_only_after_success(self):
+        text = "## Installed\n- a/b @ 1\n\n## Considering\n- c/d \u2014 nice\n  more\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "github-apps-manifest.md"
+            path.write_text(text)
+            release = dict(rel("v1"), assets=[{"name": "D.zip"}])
+            with mock.patch.object(ghappsmanager, "fetch_releases", return_value=[release]), \
+                 mock.patch.object(ghappsmanager, "find_app", return_value=None), \
+                 mock.patch.object(ghappsmanager, "ask", side_effect=AssertionError("add must not ask")):
+                for error in (ghappsmanager.Fail("boom"), KeyboardInterrupt()):
+                    with mock.patch.object(ghappsmanager, "install", side_effect=error):
+                        try:
+                            self.assertEqual(ghappsmanager.add(root, "https://github.com/c/d"), 1)
+                        except KeyboardInterrupt:
+                            pass
+                    self.assertEqual(path.read_text(), text)
+                with mock.patch.object(ghappsmanager, "install", return_value={"tag": "v1"}):
+                    self.assertEqual(ghappsmanager.add(root, "c/d.git"), 0)
+            self.assertEqual(path.read_text(),
+                             "## Installed\n- a/b @ 1\n- c/d @ latest\n  nice\n  more\n\n## Considering\n")
+            with self.assertRaises(ghappsmanager.Fail):
+                ghappsmanager.add(root, "https://example.com/c/d")
+
+    def test_noavx2_build_follows_the_cpu(self):
+        assets = [{"name": "T-noavx2.dmg"}, {"name": "T.dmg"}]
+        pick = lambda avx2: [a["name"] for a in ghappsmanager.rank_assets(assets, "x86_64", avx2=avx2)]
+        self.assertEqual(pick(True), ["T.dmg"])
+        self.assertEqual(pick(False), ["T-noavx2.dmg"])
+
     def test_default_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
             here = Path(tmp)

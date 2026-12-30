@@ -51,9 +51,34 @@ ghappsmanager status   # needs ~/.local/bin on your PATH
 | `apply [name]` | Shows the plan, asks, then applies it. |
 | `doctor` | Lists problems and changes nothing. |
 
-With no command it prints the help. `--help` also works after any command. To add or remove an app, edit the manifest.
+With no command it prints the help. `--help` also works after any command. `add owner/repo` (or the repo's GitHub address) writes the line for you and installs the app; if the install does not succeed, the line is taken out again. To remove an app or set options, edit the manifest.
 
 `--dir <folder>` (before the command) uses a manifest kept in another folder.
+
+## Examples
+
+```sh
+ghappsmanager status                   # see what would change
+ghappsmanager apply                    # install and update, asking first
+ghappsmanager apply Thaw               # only one app, by repo name
+ghappsmanager apply thaw-app/Thaw      # only one app, by owner/repo
+ghappsmanager add rxhanson/Rectangle   # add an app and install it
+ghappsmanager add https://github.com/engeldlgado/toshllm
+ghappsmanager doctor                   # list problems, change nothing
+ghappsmanager --dir ~/myapps status    # use a manifest in another folder
+```
+
+Manifest lines, under `## Installed`:
+
+```markdown
+- owner/repo @ latest
+- owner/repo @ 2.x
+- owner/repo @ latest | pre
+- owner/repo @ latest | app=Name.app
+- owner/repo @ latest | asset=*.dmg
+- owner/repo @ latest | tag=desktop-v*
+- owner/repo @ latest | dir=/Applications
+```
 
 ## Manifest
 
@@ -77,7 +102,7 @@ Only `Installed` is acted on. The version is `latest`, `2.x`, `2.1.x` or an exac
 | `app=Name.app` | Which app, when a repo releases several. Required for `.pkg` downloads. |
 | `asset=*.dmg` | Which download to use. |
 | `tag=desktop-v*` | Which tags belong to this app. |
-| `dir=~/Applications` | Where to install. Default: `/Applications`. |
+| `dir=~/Applications` | Where to install. Default: `~/Applications`. |
 
 ## Safety
 
